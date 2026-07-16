@@ -1,0 +1,15 @@
+import { verifyToken } from '@clerk/backend';
+import { config } from '../config.js';
+
+/**
+ * Verify a Clerk session JWT (sent by the browser during the device-link
+ * flow) and return the Clerk user id, or null if invalid.
+ */
+export async function verifyClerkToken(token: string): Promise<string | null> {
+  try {
+    const payload = await verifyToken(token, { secretKey: config.clerkSecretKey });
+    return payload.sub ?? null;
+  } catch {
+    return null;
+  }
+}
