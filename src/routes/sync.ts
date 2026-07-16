@@ -9,6 +9,9 @@ const ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 
 export const syncRoutes = new Hono<AppEnv>();
 
+/** Thrown inside the push transaction to roll back an over-quota batch. */
+class QuotaExceededError extends Error {}
+
 /**
  * Pull: all records with version > since, oldest first. Tombstones included
  * so deletes propagate.
@@ -90,14 +93,6 @@ syncRoutes.post('/records', async (c) => {
     );
     let version = userRows[0]!.sync_version;
 
-    const { rows: countRows } = await tx.query<{ n: number }>(
-      `SELECT count(*)::bigint AS n FROM records WHERE user_id = $1 AND NOT deleted`,
-      [userId],
-    );
-    if (countRows[0]!.n + parsed.length > config.maxRecordsPerUser) {
-      return { quotaExceeded: true as const };
-    }
-
     const results: { type: string; id: string; version: number }[] = [];
     for (const r of parsed) {
       version += 1;
@@ -116,8 +111,20 @@ syncRoutes.post('/records', async (c) => {
       results.push({ type: r.type, id: r.id, version });
     }
 
+    // Quota applies to active records after the batch: tombstones and
+    // updates to existing records never count against it. Over-quota
+    // batches throw, so the whole transaction rolls back.
+    const { rows: countRows } = await tx.query<{ n: number }>(
+      `SELECT count(*)::bigint AS n FROM records WHERE user_id = $1 AND NOT deleted`,
+      [userId],
+    );
+    if (countRows[0]!.n > config.maxRecordsPerUser) throw new QuotaExceededError();
+
     await tx.query(`UPDATE users SET sync_version = $2 WHERE id = $1`, [userId, version]);
     return { results, latestVersion: version };
+  }).catch((err) => {
+    if (err instanceof QuotaExceededError) return { quotaExceeded: true as const };
+    throw err;
   });
 
   if ('quotaExceeded' in result) return c.json({ error: 'quota_exceeded' }, 403);
