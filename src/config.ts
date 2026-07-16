@@ -28,5 +28,7 @@ export const config = {
   maxRecordBytes: int('MAX_RECORD_BYTES', 128 * 1024),
   maxRecordsPerUser: int('MAX_RECORDS_PER_USER', 10_000),
   maxBatchSize: int('MAX_BATCH_SIZE', 200),
+  // Only trust x-forwarded-for when the API sits behind a proxy we control.
+  trustProxy: process.env.TRUST_PROXY === 'true',
   migrationsDir: process.env.MIGRATIONS_DIR ?? 'migrations',
 };

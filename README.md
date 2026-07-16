@@ -53,6 +53,6 @@ npm install
 DATABASE_URL=postgres://... CLERK_SECRET_KEY=sk_... npm run dev
 ```
 
-Env vars: `PORT` (8080), `DATABASE_URL`, `CLERK_SECRET_KEY`, `ALLOWED_ORIGINS` (CORS for the mainpage origin), `AUTH_CODE_TTL_SECONDS` (300), `MAX_RECORD_BYTES` (128 KiB), `MAX_RECORDS_PER_USER` (10000), `MAX_BATCH_SIZE` (200).
+Env vars: `PORT` (8080), `DATABASE_URL`, `CLERK_SECRET_KEY`, `ALLOWED_ORIGINS` (CORS for the mainpage origin), `AUTH_CODE_TTL_SECONDS` (300), `MAX_RECORD_BYTES` (128 KiB), `MAX_RECORDS_PER_USER` (10000), `MAX_BATCH_SIZE` (200), `TRUST_PROXY` (`true` to trust `x-forwarded-for` for rate limiting — set only when the API is reachable exclusively through a proxy you control; the compose stack sets it because ingress is via the Cloudflare Tunnel).
 
-Production: run behind a TLS-terminating reverse proxy (Caddy/nginx/Traefik). The API trusts `x-forwarded-for` for rate limiting.
+Production: run behind TLS termination (the compose stack uses a Cloudflare Tunnel; Caddy/nginx/Traefik also work — set `TRUST_PROXY=true` behind any of them).
