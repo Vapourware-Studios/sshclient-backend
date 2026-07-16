@@ -15,7 +15,7 @@ function int(name: string, fallback: number): number {
 const DEFAULT_ORIGINS = [
   'http://localhost:5173',
   'https://sshclient-mainpage.vapourware.workers.dev',
-  "https://sshclient.vapourware-studios.net/"
+  'https://sshclient.vapourware-studios.net'
 ];
 
 export const config = {
