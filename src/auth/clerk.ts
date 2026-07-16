@@ -7,7 +7,10 @@ import { config } from '../config.js';
  */
 export async function verifyClerkToken(token: string): Promise<string | null> {
   try {
-    const payload = await verifyToken(token, { secretKey: config.clerkSecretKey });
+    const payload = await verifyToken(token, {
+      secretKey: config.clerkSecretKey,
+      authorizedParties: config.allowedOrigins,
+    });
     return payload.sub ?? null;
   } catch {
     return null;

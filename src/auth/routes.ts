@@ -7,6 +7,7 @@ import { b64url, randomToken, sha256 } from '../lib/tokens.js';
 
 // base64url SHA-256 is always 43 chars
 const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
+const VERIFIER_RE = /^[A-Za-z0-9\-._~]{43,128}$/;
 
 export const authRoutes = new Hono<AppEnv>();
 
@@ -49,7 +50,7 @@ authRoutes.post('/device/complete', async (c) => {
   const body = await c.req.json().catch(() => null);
   const code = body?.code;
   const verifier = body?.code_verifier;
-  if (typeof code !== 'string' || typeof verifier !== 'string' || verifier.length > 256) {
+  if (typeof code !== 'string' || typeof verifier !== 'string' || !VERIFIER_RE.test(verifier)) {
     return c.json({ error: 'invalid_request' }, 400);
   }
 

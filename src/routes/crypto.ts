@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
+import { config } from '../config.js';
 import { query } from '../db/pool.js';
 import type { AppEnv } from '../auth/middleware.js';
+import { rateLimit } from '../lib/ratelimit.js';
 import { decodeBase64 } from '../lib/tokens.js';
 
 /**
@@ -33,7 +35,7 @@ cryptoRoutes.get('/', async (c) => {
   });
 });
 
-cryptoRoutes.put('/', async (c) => {
+cryptoRoutes.put('/', rateLimit(20, 3600), async (c) => {
   const { userId } = c.get('auth');
   const body = await c.req.json().catch(() => null);
   if (!body) return c.json({ error: 'invalid_request' }, 400);
@@ -48,6 +50,10 @@ cryptoRoutes.put('/', async (c) => {
   if (kdf !== 'scrypt' || !salt || !iv || !tag || !ciphertext || typeof params !== 'object' || params === null) {
     return c.json({ error: 'invalid_request' }, 400);
   }
+  const paramsJson = JSON.stringify(params);
+  if (Buffer.byteLength(paramsJson) > config.maxKdfParamsBytes) {
+    return c.json({ error: 'invalid_request' }, 400);
+  }
 
   // Replacing an existing wrapped DEK is destructive if the new one wraps a
   // *different* DEK (other devices' data becomes undecryptable), so it must
@@ -57,7 +63,7 @@ cryptoRoutes.put('/', async (c) => {
       `INSERT INTO crypto_meta (user_id, kdf, kdf_salt, kdf_params, dek_iv, dek_auth_tag, dek_ciphertext)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT (user_id) DO NOTHING`,
-      [userId, kdf, salt, JSON.stringify(params), iv, tag, ciphertext],
+      [userId, kdf, salt, paramsJson, iv, tag, ciphertext],
     );
     if (!rowCount) return c.json({ error: 'already_exists' }, 409);
     return c.json({ ok: true }, 201);
@@ -74,7 +80,7 @@ cryptoRoutes.put('/', async (c) => {
        dek_auth_tag = EXCLUDED.dek_auth_tag,
        dek_ciphertext = EXCLUDED.dek_ciphertext,
        updated_at = now()`,
-    [userId, kdf, salt, JSON.stringify(params), iv, tag, ciphertext],
+    [userId, kdf, salt, paramsJson, iv, tag, ciphertext],
   );
   return c.json({ ok: true });
 });

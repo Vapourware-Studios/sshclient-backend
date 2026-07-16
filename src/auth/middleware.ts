@@ -1,6 +1,9 @@
 import type { MiddlewareHandler } from 'hono';
+import { config } from '../config.js';
 import { query } from '../db/pool.js';
 import { sha256 } from '../lib/tokens.js';
+
+const TOKEN_RE = /^sst_[A-Za-z0-9_-]{43}$/;
 
 export interface AuthContext {
   userId: string;
@@ -18,7 +21,7 @@ export type AppEnv = { Variables: { auth: AuthContext } };
 export const deviceAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   const header = c.req.header('authorization') ?? '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
-  if (!token.startsWith('sst_')) {
+  if (!TOKEN_RE.test(token)) {
     return c.json({ error: 'unauthorized' }, 401);
   }
 
@@ -30,8 +33,9 @@ export const deviceAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
     `UPDATE devices d SET last_seen_at = now()
      FROM users u
      WHERE d.token_hash = $1 AND d.revoked_at IS NULL AND u.id = d.user_id
+       AND coalesce(d.last_seen_at, d.created_at) > now() - make_interval(days => $2)
      RETURNING d.id AS device_id, u.id AS user_id, u.clerk_user_id`,
-    [sha256(token)],
+    [sha256(token), config.deviceInactivityDays],
   );
   const row = rows[0];
   if (!row) return c.json({ error: 'unauthorized' }, 401);

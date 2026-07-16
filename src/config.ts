@@ -29,7 +29,13 @@ export const config = {
   maxRecordBytes: int('MAX_RECORD_BYTES', 128 * 1024),
   maxRecordsPerUser: int('MAX_RECORDS_PER_USER', 10_000),
   maxBatchSize: int('MAX_BATCH_SIZE', 200),
-  // Only trust x-forwarded-for when the API sits behind a proxy we control.
-  trustProxy: process.env.TRUST_PROXY === 'true',
+  trustProxy:
+    process.env.TRUST_PROXY === 'cloudflare'
+      ? ('cloudflare' as const)
+      : process.env.TRUST_PROXY === 'true'
+        ? ('forwarded' as const)
+        : (false as const),
+  deviceInactivityDays: int('DEVICE_INACTIVITY_DAYS', 90),
+  maxKdfParamsBytes: int('MAX_KDF_PARAMS_BYTES', 4096),
   migrationsDir: process.env.MIGRATIONS_DIR ?? 'migrations',
 };

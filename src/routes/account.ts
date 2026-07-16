@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { query } from '../db/pool.js';
 import type { AppEnv } from '../auth/middleware.js';
+import { rateLimit } from '../lib/ratelimit.js';
 
 export const accountRoutes = new Hono<AppEnv>();
 
@@ -48,7 +49,7 @@ accountRoutes.delete('/devices/:id', async (c) => {
 });
 
 /** Permanently delete the account's synced data (cascades to all tables). */
-accountRoutes.delete('/account', async (c) => {
+accountRoutes.delete('/account', rateLimit(10, 3600), async (c) => {
   const { userId } = c.get('auth');
   await query(`DELETE FROM users WHERE id = $1`, [userId]);
   return c.json({ ok: true });
