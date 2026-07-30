@@ -8,15 +8,16 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
-    "migrate": "tsx src/db/migrate.ts"
+    "migrate": "tsx src/db/migrate.ts",
+    "mint-token": "tsx src/cli/mint-token.ts"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Vapourware-Studios/sshclient-backend.git"
   },
   "keywords": [],
-  "author": "",
-  "license": "GPL-3.0",
+  "author": "Vapourware-Studios",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "bugs": {
     "url": "https://github.com/Vapourware-Studios/sshclient-backend/issues"
