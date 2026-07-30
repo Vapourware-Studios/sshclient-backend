@@ -13,6 +13,17 @@ Two auth schemes:
 
 Device auth failures return `401`.
 
+A device is linked one of two ways, and both end at the same
+`POST /v1/auth/device/complete` exchange:
+
+| Path | First step | Enabled by |
+|---|---|---|
+| Clerk | `POST /v1/auth/device/start` | `CLERK_SECRET_KEY` |
+| Pairing secret (self-hosted) | `POST /v1/auth/selfhost/pair` | `SELFHOST_PAIRING_SECRET` |
+
+Whichever is unconfigured returns `501` on its first step, so a client can
+probe either endpoint to discover which a server supports.
+
 ### POST /v1/auth/device/start
 
 Browser step (signed in with Clerk). Trades a Clerk session token + PKCE code challenge for a one-time authorization code, deep-linked to the desktop app.
@@ -32,7 +43,31 @@ Response `200`:
 { "code": "ssc_...", "expires_in": 300 }
 ```
 
-Errors: `401 unauthorized` (bad/missing Clerk token), `400 invalid_code_challenge`.
+Errors: `401 unauthorized` (bad/missing Clerk token), `400 invalid_code_challenge`, `501 clerk_not_configured` (no `CLERK_SECRET_KEY` on this server).
+
+### POST /v1/auth/selfhost/pair
+
+Clerk-free equivalent of `device/start`, for self-hosted servers. The browser posts the server's pairing secret instead of a Clerk session and receives the same kind of one-time code. Enabled by setting `SELFHOST_PAIRING_SECRET`.
+
+Auth: the pairing secret, in the body. Compared in constant time.
+
+Request:
+```json
+{
+  "secret": "SELFHOST_PAIRING_SECRET, min 16 chars",
+  "code_challenge": "43-char base64url string (base64url(sha256(verifier)))",
+  "device_name": "optional string, truncated to 100 chars"
+}
+```
+
+Response `200`:
+```json
+{ "code": "ssc_...", "expires_in": 300 }
+```
+
+Errors: `401 unauthorized` (wrong secret), `400 invalid_code_challenge`, `429 rate_limited` (10 attempts per 15 min per IP — tighter than the other auth routes, because the secret is reusable), `501 pairing_disabled` (no `SELFHOST_PAIRING_SECRET` on this server).
+
+The account is `local:<SELFHOST_USER>` (default `local:owner`), so every device paired against a given server shares one account.
 
 ### POST /v1/auth/device/complete
 
@@ -255,6 +290,12 @@ Response `200`: `{ "ok": true }`
 ### GET /healthz
 
 No auth. Response `200 { "ok": true }` if DB reachable, else `503 { "ok": false }`.
+
+### GET /connect
+
+No auth. The self-hosted pairing page: an HTML form that reads `challenge`, `state` and `device` from the query string, posts them with the pairing secret to `POST /v1/auth/selfhost/pair`, then redirects to `sshclient://signed-in?code=...&state=...`.
+
+Served only when `SELFHOST_PAIRING_SECRET` is set; `404 not_found` otherwise. Deployments that use Clerk serve their own `/connect` from a web frontend instead, which is why the desktop app's Connect URL is configurable separately from its API URL.
 
 ## Error shape
 

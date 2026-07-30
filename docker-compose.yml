@@ -13,9 +13,10 @@ services:
       SELFHOST_PAIRING_SECRET: ${SELFHOST_PAIRING_SECRET:-}
       SELFHOST_USER: ${SELFHOST_USER:-owner}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
-      # Never true unless every request reaches the API through a proxy you
-      # control — otherwise clients can forge x-forwarded-for and evade the
-      # per-IP rate limit on the auth routes.
+      # false | true | cloudflare. Anything but false requires that every
+      # request reach the API through a proxy you control — otherwise clients
+      # forge the IP header and evade the per-IP rate limit on the auth routes.
+      # Behind the bundled tunnel, `cloudflare` is the accurate choice.
       TRUST_PROXY: ${TRUST_PROXY:-false}
     depends_on:
       db:

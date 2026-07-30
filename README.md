@@ -77,7 +77,15 @@ CLOUDFLARE_TUNNEL_TOKEN=...   # Zero Trust dashboard → Networks → Tunnels
 
 Set `API_BIND=0.0.0.0:8080` only when the proxy lives on another host. Otherwise loopback is the safer default.
 
-> **Security:** `TRUST_PROXY=true` makes the API believe the `x-forwarded-for` header when rate limiting. Set it **only** when every request arrives through a proxy you control. On a directly reachable server it lets any client forge its identity and walk straight through the rate limit on the auth routes. Leave it `false` unless you are sure.
+`TRUST_PROXY` tells the rate limiter which header carries the real client IP. It takes three values:
+
+| Value | Meaning |
+|---|---|
+| `false` (default) | Trust nothing; use the TCP peer address. |
+| `true` | Trust the **rightmost** entry of `x-forwarded-for` — the one your proxy appended. |
+| `cloudflare` | Trust `cf-connecting-ip`. Use this behind a Cloudflare Tunnel. |
+
+> **Security:** set this to anything other than `false` **only** when every request arrives through a proxy you control. On a directly reachable server, a client can send its own `x-forwarded-for` or `cf-connecting-ip` header, forge a fresh identity per request, and walk straight through the rate limit on the auth routes. If you are not sure, leave it alone.
 
 ### Sign-in, the other way
 
@@ -96,14 +104,16 @@ Everything is an environment variable, read from `.env`.
 | `SELFHOST_PAIRING_SECRET` | — | Enables the built-in `/connect` pairing page. Min 16 chars. |
 | `SELFHOST_USER` | `owner` | Account the pairing page signs in as, stored as `local:<name>`. |
 | `CLERK_SECRET_KEY` | — | Only for the Clerk sign-in flow. |
-| `ALLOWED_ORIGINS` | `http://localhost:5173` | Comma-separated origins allowed to call `/v1/auth/device/start`. Not needed for pairing — that page is same-origin. |
+| `ALLOWED_ORIGINS` | `http://localhost:5173` | Comma-separated origins allowed to call `/v1/auth/device/start`, and the `authorizedParties` Clerk checks. **Required whenever `CLERK_SECRET_KEY` is set** — the server refuses to start without it. Not needed for pairing; that page is same-origin. |
 | `API_BIND` | `127.0.0.1:8080` | Where compose publishes the API. |
-| `TRUST_PROXY` | `false` | Trust `x-forwarded-for` for rate limiting. Read the warning above. |
+| `TRUST_PROXY` | `false` | `false`, `true` or `cloudflare` — see the table above. Read the warning. |
 | `PORT` | `8080` | Port inside the container. |
 | `AUTH_CODE_TTL_SECONDS` | `300` | Lifetime of a one-time link code. |
 | `MAX_RECORD_BYTES` | `131072` | Per-record ciphertext ceiling. |
 | `MAX_RECORDS_PER_USER` | `10000` | Per-account record quota. |
 | `MAX_BATCH_SIZE` | `200` | Records per push. |
+| `MAX_KDF_PARAMS_BYTES` | `4096` | Ceiling on the stored KDF params blob. |
+| `DEVICE_INACTIVITY_DAYS` | `90` | A device token stops working after this long unused. |
 | `SOURCE_URL` | upstream repo | Where the pairing page points for source. Set it to your fork if you modify the code — see [Licence](#licence). |
 
 ## Auth flow
