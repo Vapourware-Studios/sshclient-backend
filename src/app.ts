@@ -5,6 +5,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { config } from './config.js';
 import { pool } from './db/pool.js';
 import { authRoutes } from './auth/routes.js';
+import { PAIRING_PAGE } from './auth/pairing.js';
 import { deviceAuth, type AppEnv } from './auth/middleware.js';
 import { cryptoRoutes } from './routes/crypto.js';
 import { syncRoutes } from './routes/sync.js';
@@ -34,7 +35,20 @@ app.get('/healthz', async (c) => {
   }
 });
 
+// Clerk-free device linking for self-hosted servers. Only mounted when a
+// pairing secret is configured; deployments that use Clerk serve their own
+// /connect page from the web frontend instead.
+if (config.pairingEnabled) {
+  app.get('/connect', (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.html(PAIRING_PAGE);
+  });
+}
+
 app.use('/v1/auth/*', rateLimit(30, 300));
+// The pairing secret is long-lived and reusable, unlike a one-time code, so
+// guessing attempts get a much smaller budget than the rest of the auth routes.
+app.use('/v1/auth/selfhost/pair', rateLimit(10, 900));
 app.route('/v1/auth', authRoutes);
 
 app.use('/v1/crypto/*', deviceAuth);

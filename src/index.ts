@@ -8,6 +8,15 @@ import { pool } from './db/pool.js';
 async function main() {
   await migrate();
 
+  // Existing device tokens keep working either way, but no new device can be
+  // linked without one of the two sign-in paths.
+  if (!config.clerkEnabled && !config.pairingEnabled) {
+    console.warn(
+      'warning: neither CLERK_SECRET_KEY nor SELFHOST_PAIRING_SECRET is set — ' +
+        'no new devices can link. Set SELFHOST_PAIRING_SECRET to enable the built-in /connect page.',
+    );
+  }
+
   const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
     console.log(`sshclient-backend listening on :${info.port}`);
   });
