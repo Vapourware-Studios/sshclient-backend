@@ -19,8 +19,8 @@ class QuotaExceededError extends Error {}
 syncRoutes.get('/records', async (c) => {
   const { userId } = c.get('auth');
   const since = Number.parseInt(c.req.query('since') ?? '0', 10);
-  const limit = Math.min(Number.parseInt(c.req.query('limit') ?? '500', 10) || 500, 1000);
-  if (Number.isNaN(since) || since < 0) return c.json({ error: 'invalid_since' }, 400);
+  const limit = Math.min(Math.max(Number.parseInt(c.req.query('limit') ?? '500', 10) || 500, 1), 1000);
+  if (!Number.isSafeInteger(since) || since < 0) return c.json({ error: 'invalid_since' }, 400);
 
   const [{ rows }, { rows: userRows }] = await Promise.all([
     query(

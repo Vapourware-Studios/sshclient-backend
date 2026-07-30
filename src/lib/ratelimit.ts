@@ -1,4 +1,5 @@
 import type { MiddlewareHandler } from 'hono';
+import { isIP } from 'node:net';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { config } from '../config.js';
 
@@ -11,12 +12,13 @@ export function rateLimit(maxRequests: number, windowSeconds: number): Middlewar
   const hits = new Map<string, number[]>();
 
   return async (c, next) => {
-    // x-forwarded-for is client-controlled unless a proxy we run appends to
-    // it, so only honor it behind TRUST_PROXY — and then only the rightmost
-    // entry, the one our proxy added. Everything left of it is spoofable.
     let ip: string | undefined;
-    if (config.trustProxy) {
-      ip = c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim();
+    if (config.trustProxy === 'cloudflare') {
+      const cf = c.req.header('cf-connecting-ip')?.trim();
+      if (cf && isIP(cf)) ip = cf;
+    } else if (config.trustProxy === 'forwarded') {
+      const xff = c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim();
+      if (xff && isIP(xff)) ip = xff;
     }
     ip ||= getConnInfo(c).remote.address || 'unknown';
 

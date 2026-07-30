@@ -20,7 +20,20 @@ function int(name: string, fallback: number): number {
 // browser sign-in page from somewhere else passes its origin in ALLOWED_ORIGINS.
 const DEFAULT_ORIGINS = ['http://localhost:5173'];
 
+const allowedOrigins = process.env.ALLOWED_ORIGINS
+  ? process.env.ALLOWED_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean)
+  : DEFAULT_ORIGINS;
+
 const clerkSecretKey = optional('CLERK_SECRET_KEY');
+
+// allowedOrigins gates both CORS and Clerk's authorizedParties, so a Clerk
+// deployment that leaves it unset rejects every sign-in with an opaque 401.
+// Refuse to start instead of failing silently in production.
+if (clerkSecretKey && !process.env.ALLOWED_ORIGINS) {
+  throw new Error(
+    'CLERK_SECRET_KEY is set but ALLOWED_ORIGINS is not — set it to the origin of your sign-in page',
+  );
+}
 
 // Self-hosters can skip Clerk entirely: setting a pairing secret enables the
 // built-in /connect page, which trades that secret for a device token.
@@ -49,14 +62,18 @@ export const config = {
   // Account the pairing page signs in as, stored as `local:<name>`. Clerk
   // accounts use their Clerk user id, so the two can never collide.
   selfhostUser: optional('SELFHOST_USER') || 'owner',
-  allowedOrigins: process.env.ALLOWED_ORIGINS
-    ? process.env.ALLOWED_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean)
-    : DEFAULT_ORIGINS,
+  allowedOrigins,
   authCodeTtlSeconds: int('AUTH_CODE_TTL_SECONDS', 300),
   maxRecordBytes: int('MAX_RECORD_BYTES', 128 * 1024),
   maxRecordsPerUser: int('MAX_RECORDS_PER_USER', 10_000),
   maxBatchSize: int('MAX_BATCH_SIZE', 200),
-  // Only trust x-forwarded-for when the API sits behind a proxy we control.
-  trustProxy: process.env.TRUST_PROXY === 'true',
+  trustProxy:
+    process.env.TRUST_PROXY === 'cloudflare'
+      ? ('cloudflare' as const)
+      : process.env.TRUST_PROXY === 'true'
+        ? ('forwarded' as const)
+        : (false as const),
+  deviceInactivityDays: int('DEVICE_INACTIVITY_DAYS', 90),
+  maxKdfParamsBytes: int('MAX_KDF_PARAMS_BYTES', 4096),
   migrationsDir: process.env.MIGRATIONS_DIR ?? 'migrations',
 };

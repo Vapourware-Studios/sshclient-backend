@@ -14,8 +14,17 @@ import { rateLimit } from './lib/ratelimit.js';
 
 export const app = new Hono<AppEnv>();
 
+const syncBodyBytes = Math.ceil(config.maxBatchSize * (config.maxRecordBytes * 4 / 3 + 512));
+const syncBodyLimit = bodyLimit({ maxSize: syncBodyBytes });
+const defaultBodyLimit = bodyLimit({ maxSize: 1024 * 1024 });
+
 app.use(logger());
-app.use(bodyLimit({ maxSize: 8 * 1024 * 1024 }));
+app.use('/v1/sync/*', syncBodyLimit);
+app.use('/v1/sync', syncBodyLimit);
+app.use(async (c, next) =>
+  c.req.path.startsWith('/v1/sync') ? next() : defaultBodyLimit(c, next),
+);
+app.use('/v1/*', rateLimit(300, 60));
 app.use(
   '/v1/*',
   cors({
