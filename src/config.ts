@@ -76,4 +76,20 @@ export const config = {
   deviceInactivityDays: int('DEVICE_INACTIVITY_DAYS', 90),
   maxKdfParamsBytes: int('MAX_KDF_PARAMS_BYTES', 4096),
   migrationsDir: process.env.MIGRATIONS_DIR ?? 'migrations',
+
+  // Terminal sharing. Sessions live in memory only — nothing about a share is
+  // written to disk, and a restart ends every live share.
+  shareEnabled: process.env.SHARE_ENABLED !== 'false',
+  shareMaxViewers: int('SHARE_MAX_VIEWERS', 8),
+  shareMaxPerUser: int('SHARE_MAX_PER_USER', 4),
+  shareTtlSeconds: int('SHARE_TTL_SECONDS', 12 * 3600),
+  // How long a share survives the owner dropping off, so a flaky network or a
+  // closed laptop lid doesn't end the session under the viewers' feet.
+  shareOwnerGraceSeconds: int('SHARE_OWNER_GRACE_SECONDS', 30),
+  shareMaxFrameBytes: int('SHARE_MAX_FRAME_BYTES', 64 * 1024),
+  // A runaway command emits far faster than anyone can read. Past this rate
+  // the relay ends the share rather than melt; past the buffer ceiling it
+  // drops whichever viewer can't keep up.
+  shareMaxOutputBytesPerSecond: int('SHARE_MAX_OUTPUT_BPS', 2 * 1024 * 1024),
+  shareMaxBufferedBytes: int('SHARE_MAX_BUFFERED_BYTES', 4 * 1024 * 1024),
 };

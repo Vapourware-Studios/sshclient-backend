@@ -4,6 +4,8 @@ import { app } from './app.js';
 import { config } from './config.js';
 import { migrate } from './db/migrate.js';
 import { pool } from './db/pool.js';
+import { attachShareRelay } from './realtime/ws.js';
+import { resetSessions } from './realtime/registry.js';
 
 async function main() {
   await migrate();
@@ -21,7 +23,12 @@ async function main() {
     console.log(`sshclient-backend listening on :${info.port}`);
   });
 
+  // Terminal shares live in this process's memory, so they end when it does.
+  const detachRelay = config.shareEnabled ? attachShareRelay(server) : null;
+
   const shutdown = async () => {
+    detachRelay?.();
+    resetSessions();
     server.close();
     await pool.end();
     process.exit(0);

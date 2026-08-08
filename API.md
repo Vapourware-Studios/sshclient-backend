@@ -285,6 +285,147 @@ Errors: `404 not_found` (unknown id, not owned by caller, or already revoked).
 
 Response `200`: `{ "ok": true }`
 
+## Terminal sharing
+
+Live relay for shared terminals. One owner streams a terminal; viewers watch, and one of them at a time may be handed the keyboard.
+
+Everything the terminal actually says — output, size, keystrokes — is AES-256-GCM ciphertext sealed by the owner's app. The key is generated on the owner's machine and travels only in the fragment of the share link, so it never reaches this server. The relay routes on frame headers and forwards the rest untouched.
+
+**Nothing is persisted.** Shares live in this process's memory: no table, no log line carrying a share id, no copy of a frame after it is forwarded. A restart ends every live share. Single-instance only, like the rate limiter — two replicas would each hold their own shares.
+
+Auth: device token required for all routes, including the WebSocket upgrade.
+
+Disabled entirely with `SHARE_ENABLED=false`, in which case `POST /v1/share` returns `501 share_disabled` and the WebSocket path 404s.
+
+### POST /v1/share
+
+Opens a share. The response carries no key material — the caller generated the key locally and never sends it.
+
+Request: no body.
+
+Response `201`:
+```json
+{
+  "share_id": "shr_...",
+  "ws_path": "/v1/share/shr_.../ws",
+  "expires_at": "ISO timestamp",
+  "max_viewers": 8
+}
+```
+
+Errors: `429 too_many_shares` (over `SHARE_MAX_PER_USER`, default 4), `429 rate_limited` (30 creates per hour per IP), `501 share_disabled`.
+
+### GET /v1/share
+
+The caller's live shares, so an app that restarted can tidy up after itself.
+
+Response `200`:
+```json
+{
+  "shares": [
+    {
+      "share_id": "shr_...",
+      "created_at": "ISO timestamp",
+      "expires_at": "ISO timestamp",
+      "viewers": 2,
+      "owner_connected": true
+    }
+  ]
+}
+```
+
+### DELETE /v1/share/:id
+
+Ends a share and disconnects every viewer on it.
+
+Response `200`: `{ "ok": true }`
+Errors: `404 not_found` (unknown id, or not the caller's share).
+
+### GET /v1/share/:id/ws
+
+WebSocket upgrade. Handled off the server's upgrade event rather than by the router, but the token check is the same one every other route uses.
+
+Query params:
+- `role=owner` — connect as the owner. Only the account that created the share may; anyone else gets `403`. Omit it to join as a viewer.
+
+The `Authorization: Bearer sst_...` header is required, which is why viewers are desktop clients: a browser cannot set headers on a WebSocket.
+
+Upgrade errors are plain HTTP statuses, not JSON: `401` (bad token), `403` (`role=owner` on somebody else's share), `404` (unknown/malformed share id, or sharing disabled), `409` (viewer cap reached), `429` (30 upgrades per 5 min per IP).
+
+#### Binary frames
+
+Everything the relay must not read. Big-endian throughout:
+
+| Bytes | Field |
+|---|---|
+| 0 | protocol version (`1`) |
+| 1 | frame type |
+| 2–3 | sender member id (uint16) |
+| 4–11 | sender sequence number (uint64) |
+| 12–23 | AES-GCM iv (12 bytes) |
+| 24… | ciphertext ‖ auth tag |
+
+| Type | Name | Direction |
+|---|---|---|
+| `1` | terminal output | owner → every viewer |
+| `2` | terminal size | owner → every viewer |
+| `3` | keystrokes | baton-holding viewer → owner |
+
+Both ends bind bytes 0–11 plus the share id into the GCM AAD, so a frame cannot be replayed into another session, sender, type or position.
+
+Senders stamp their own member id. A mismatch closes the connection — a viewer cannot pass a frame off as the owner's. Types `1` and `2` from a viewer close the connection too. Type `3` from a viewer without the baton is dropped silently, since losing the baton mid-keystroke is normal.
+
+Frames over `SHARE_MAX_FRAME_BYTES` (default 64 KiB) close the connection. Output beyond `SHARE_MAX_OUTPUT_BPS` (default 2 MiB/s) ends the whole share; a viewer whose socket backs up past `SHARE_MAX_BUFFERED_BYTES` (default 4 MiB) is dropped on its own.
+
+#### Control messages
+
+JSON text frames. The relay takes part in these, so they are cleartext — member ids, device names and palette slots, never terminal content.
+
+From the server:
+
+```json
+{ "type": "welcome", "member_id": 0, "role": "owner",
+  "members": [{ "id": 0, "role": "owner", "name": "laptop", "user_ref": "1a2b3c4d", "color": 0 }],
+  "baton": null, "max_viewers": 8, "expires_at": "ISO timestamp" }
+{ "type": "joined", "member": { "id": 1, "role": "viewer", "name": "workstation", "user_ref": "...", "color": 3 } }
+{ "type": "left", "member_id": 1 }
+{ "type": "baton", "holder": 1 }
+{ "type": "control_requested", "member_id": 1 }
+{ "type": "typing", "member_id": 1 }
+{ "type": "error", "error": "forbidden" }
+{ "type": "closed", "reason": "stopped" }
+```
+
+`name` is the device name from the account, never a value the client claimed, so it cannot be used to impersonate a teammate. `user_ref` is the first 8 hex of sha256 over the account id: stable per person, reveals nothing, and equal across that person's devices. `color` is a palette slot (0–8) the client maps to its own theme; the owner always gets `0` — reserved even while they are reconnecting — and no two people watching at once share a slot. Nine slots covers a full session: the owner plus the default eight viewers. Raise `SHARE_MAX_VIEWERS` past that and slots start repeating.
+
+From the client:
+
+```json
+{ "type": "request_control" }
+{ "type": "grant_control", "member_id": 1 }
+{ "type": "revoke_control" }
+{ "type": "kick", "member_id": 1 }
+{ "type": "typing" }
+{ "type": "stop" }
+```
+
+`grant_control`, `kick` and `stop` are owner-only; a viewer sending one gets `{ "type": "error", "error": "forbidden" }`. `revoke_control` from the viewer holding the baton hands it back — giving up something you hold is always allowed. `typing` is throttled to one per 500ms per member and rebroadcast to everyone else.
+
+Exactly one viewer holds the baton at a time. It clears when the holder disconnects or is kicked, so control is never stranded on a dead socket.
+
+#### Close codes
+
+| Code | Meaning |
+|---|---|
+| `4000` | share ended — owner stopped it, or it hit its TTL |
+| `4001` | kicked by the owner |
+| `4002` | viewer cap reached |
+| `4003` | viewer fell too far behind |
+| `4004` | protocol violation — bad frame, forged member id, flood |
+| `4005` | owner never returned within the grace period |
+
+The relay pings every 30s and drops connections that stop answering. An owner that disconnects has `SHARE_OWNER_GRACE_SECONDS` (default 30) to reconnect before the share ends under its viewers; reconnecting replaces the stale socket rather than racing it. Shares also expire `SHARE_TTL_SECONDS` (default 12h) after creation, whatever else is happening.
+
 ## Misc
 
 ### GET /healthz
@@ -296,6 +437,12 @@ No auth. Response `200 { "ok": true }` if DB reachable, else `503 { "ok": false 
 No auth. The self-hosted pairing page: an HTML form that reads `challenge`, `state` and `device` from the query string, posts them with the pairing secret to `POST /v1/auth/selfhost/pair`, then redirects to `sshclient://signed-in?code=...&state=...`.
 
 Served only when `SELFHOST_PAIRING_SECRET` is set; `404 not_found` otherwise. Deployments that use Clerk serve their own `/connect` from a web frontend instead, which is why the desktop app's Connect URL is configurable separately from its API URL.
+
+### GET /join
+
+No auth. Where a share link lands. The share id and the session key both ride in the URL *fragment* (`/join#s=shr_...&k=...`), which browsers never put on the wire — this request tells the server neither which share is being opened nor the key that opens it. The page reads them from `location.hash` and hands them to the desktop app as `sshclient://join?s=...&k=...`, then wipes the hash from history.
+
+Served whenever sharing is enabled, for the same reason as `/connect`: a self-hosted server should need no web frontend. Deployments that have one serve their own.
 
 ## Error shape
 

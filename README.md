@@ -22,6 +22,21 @@ We run a copy for free, forever. You can run your own in about two minutes.
 - A second device downloads the wrapped DEK and unwraps it with your master password. The password never leaves the machine. Changing it re-wraps the DEK (`PUT /v1/crypto` with `replace: true`) — no record ever needs re-encrypting.
 - **Lose the master password and the synced data is gone.** That is the same property that stops anyone else reading it.
 
+## Sharing a terminal
+
+This server also relays live terminal shares. The owner's app opens a share, gets a link, and sends it to whoever should watch. Everyone else is read-only until the owner hands one of them the keyboard, and only one person holds it at a time.
+
+The same rule applies as everywhere else here: **the relay cannot read what it carries.** The owner's app generates a session key, seals every frame of output, size and keystrokes with AES-256-GCM, and puts the key in the *fragment* of the share link — the part browsers never send. This server sees ciphertext, member ids and device names, and nothing else.
+
+Shares are held in memory only. There is no table for them, no log line carrying a share id, and no copy of a frame once it has been forwarded. Restart the server and every live share ends.
+
+Two things worth knowing before you send a link around:
+
+- **Whoever holds the link holds the key.** Anyone signed in who opens it joins and starts watching; the owner sees them appear and can remove them, but nobody is asked to approve them first. Forward a link the way you'd forward the shell itself.
+- **Both ends must be on the same server.** A link points at whichever relay the owner uses, so a self-hosted deployment shares within its own team.
+
+Protocol details, frame layout and limits are in [API.md](API.md#terminal-sharing).
+
 ## Self-hosting
 
 You need Docker and a machine. You do **not** need Cloudflare, and you do **not** need an identity provider.
@@ -115,6 +130,14 @@ Everything is an environment variable, read from `.env`.
 | `MAX_KDF_PARAMS_BYTES` | `4096` | Ceiling on the stored KDF params blob. |
 | `DEVICE_INACTIVITY_DAYS` | `90` | A device token stops working after this long unused. |
 | `SOURCE_URL` | upstream repo | Where the pairing page points for source. Set it to your fork if you modify the code — see [Licence](#licence). |
+| `SHARE_ENABLED` | `true` | Terminal sharing. `false` turns it off completely. |
+| `SHARE_MAX_VIEWERS` | `8` | People who can watch one shared terminal. |
+| `SHARE_MAX_PER_USER` | `4` | Shares one account may run at once. |
+| `SHARE_TTL_SECONDS` | `43200` | A share expires this long after it opens. |
+| `SHARE_OWNER_GRACE_SECONDS` | `30` | How long a share survives the owner dropping off. |
+| `SHARE_MAX_FRAME_BYTES` | `65536` | Ceiling on one relayed frame. |
+| `SHARE_MAX_OUTPUT_BPS` | `2097152` | Output rate past which a share is cut off. |
+| `SHARE_MAX_BUFFERED_BYTES` | `4194304` | Backlog past which a slow viewer is dropped. |
 
 ## Auth flow
 
@@ -141,8 +164,12 @@ Every `/v1` route except the auth flow needs `Authorization: Bearer sst_...`.
 | GET | `/v1/me` | account + sync cursor |
 | GET/DELETE | `/v1/devices` / `/v1/devices/:id` | list / revoke devices |
 | DELETE | `/v1/account` | purge all synced data |
+| POST/GET | `/v1/share` | open a terminal share / list your live ones |
+| DELETE | `/v1/share/:id` | end a share, disconnecting its viewers |
+| GET | `/v1/share/:id/ws` | the share relay itself (WebSocket) |
 | GET | `/healthz` | liveness + database check |
 | GET | `/connect` | pairing page, when `SELFHOST_PAIRING_SECRET` is set |
+| GET | `/join` | where a share link lands |
 
 Record envelope: `{ type, id, iv, auth_tag, ciphertext }`, all base64, AES-256-GCM. Types: `host`, `key`, `snippet`, `known_host`, `session_history`.
 

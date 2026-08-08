@@ -4,7 +4,7 @@
   "description": "Zero-knowledge sync backend for SSH Client — stores only client-side-encrypted vault records",
   "main": "dist/index.js",
   "scripts": {
-    "test": "node --test --import tsx test/",
+    "test": "node --test --import tsx \"test/**/*.test.ts\"",
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
@@ -28,11 +28,13 @@
     "@hono/node-server": "^2.0.10",
     "dotenv": "^17.4.2",
     "hono": "^4.12.30",
-    "pg": "^8.22.0"
+    "pg": "^8.22.0",
+    "ws": "^8.21.2"
   },
   "devDependencies": {
     "@types/node": "^26.1.1",
     "@types/pg": "^8.20.0",
+    "@types/ws": "^8.18.1",
     "tsx": "^4.23.1",
     "typescript": "^7.0.2"
   }
