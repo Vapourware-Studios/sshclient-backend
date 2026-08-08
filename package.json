@@ -4,7 +4,7 @@
   "description": "Zero-knowledge sync backend for SSH Client — stores only client-side-encrypted vault records",
   "main": "dist/index.js",
   "scripts": {
-    "test": "node --test --import tsx test/",
+    "test": "node --test --import tsx \"test/**/*.test.ts\"",
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
