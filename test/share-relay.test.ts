@@ -344,9 +344,32 @@ test('the session ends if the owner never comes back', async (t) => {
   await viewer.control('welcome');
 
   owner.socket.close();
-  // SHARE_OWNER_GRACE_SECONDS is 1 in the test environment.
-  assert.equal((await viewer.waitClose())?.code, CloseCode.sessionClosed);
+  // SHARE_OWNER_GRACE_SECONDS is 1 in the test environment. The code says the
+  // owner dropped off rather than ended the share deliberately.
+  assert.equal((await viewer.waitClose())?.code, CloseCode.ownerGone);
   assert.equal(getSession(session.id), undefined);
+});
+
+test('a viewer that joins mid-reconnect never takes the owner colour', async (t) => {
+  const h = await harness(t);
+  const session = createSession(OWNER_USER);
+  const first = await h.connect(session.id, 'owner', { owner: true });
+  await first.control('welcome');
+
+  // Owner drops; the share survives its grace period, and someone joins in
+  // the gap. Their colour must still be right once the owner is back.
+  first.socket.close();
+  const viewer = await h.connect(session.id, 'guest');
+  const welcome = await viewer.control('welcome');
+  const mine = welcome?.type === 'welcome' ? welcome.members.find((m) => m.id === 1) : null;
+  assert.notEqual(mine?.color, 0);
+
+  const second = await h.connect(session.id, 'owner2', { owner: true });
+  await second.control('welcome');
+  const live = getSession(session.id);
+  const viewerColor = live?.viewers.get(1)?.color;
+  assert.equal(viewerColor, mine?.color);
+  assert.notEqual(viewerColor, live?.owner?.color);
 });
 
 test('an owner reconnect replaces the old socket and keeps the share alive', async (t) => {

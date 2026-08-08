@@ -23,11 +23,15 @@ import {
 
 export const SHARE_ID_RE = /^shr_[A-Za-z0-9_-]{22}$/;
 
-/** Palette slots a client maps to its own theme colours. */
-const COLOR_SLOTS = 8;
+/** Palette slots a client maps to its own theme colours. One per participant
+ *  at full capacity: the owner plus the default eight viewers. */
+const COLOR_SLOTS = 9;
 
 /** The owner is always member 0, so viewer ids start at 1. */
 const OWNER_MEMBER_ID = 0;
+
+/** Slot 0 belongs to the owner, attached or not. */
+const OWNER_COLOR = 0;
 
 export interface Member extends MemberInfo {
   socket: WebSocket;
@@ -94,9 +98,14 @@ export { send as sendControl };
  * keeps the same colour across sessions, but a slot already taken in this
  * session falls through to the next free one — two people never share a
  * colour while both are watching.
+ *
+ * The owner's slot is reserved whether or not they are currently attached. A
+ * viewer that joined during a reconnect would otherwise be handed it and have
+ * it taken away when the owner came back, leaving everyone else's member list
+ * pointing at a colour that had already changed.
  */
 function pickColor(session: ShareSession, ref: string): number {
-  const taken = new Set(participants(session).map((m) => m.color));
+  const taken = new Set([OWNER_COLOR, ...participants(session).map((m) => m.color)]);
   const preferred = Number.parseInt(ref.slice(0, 4), 16) % COLOR_SLOTS;
   for (let i = 0; i < COLOR_SLOTS; i += 1) {
     const slot = (preferred + i) % COLOR_SLOTS;
@@ -139,16 +148,22 @@ export function getSession(id: string): ShareSession | undefined {
   return sessions.get(id);
 }
 
-/** Ends a share and disconnects everyone still on it. */
+/**
+ * Ends a share and disconnects everyone still on it. An owner that never came
+ * back gets its own close code, so a viewer can tell "they dropped off" from
+ * "they ended it" without reading the reason string.
+ */
 export function closeSession(id: string, reason: string): void {
   const session = sessions.get(id);
   if (!session) return;
   sessions.delete(id);
   clearTimeout(session.expiryTimer);
   if (session.graceTimer) clearTimeout(session.graceTimer);
+
+  const code = reason === 'owner_gone' ? CloseCode.ownerGone : CloseCode.sessionClosed;
   for (const member of participants(session)) {
     send(member, { type: 'closed', reason });
-    member.socket.close(CloseCode.sessionClosed, reason);
+    member.socket.close(code, reason);
   }
   session.viewers.clear();
   session.owner = null;
@@ -178,16 +193,12 @@ export function attachOwner(
     role: 'owner',
     name,
     user_ref: ref,
-    color: 0,
+    color: OWNER_COLOR,
     socket,
     userId,
     deviceId,
   };
   session.owner = owner;
-  // Colour 0 is reserved for the owner; move any viewer sitting on it.
-  for (const viewer of session.viewers.values()) {
-    if (viewer.color === OWNER_MEMBER_ID) viewer.color = pickColor(session, viewer.user_ref);
-  }
   return owner;
 }
 

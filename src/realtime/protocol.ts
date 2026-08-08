@@ -77,8 +77,9 @@ export interface MemberInfo {
   /** First 8 hex of sha256(user id): stable per person, reveals nothing.
    *  Two members with the same ref are the same account on two devices. */
   user_ref: string;
-  /** Palette slot, 0-based. The client maps it to its own theme colours so a
-   *  member keeps one colour across the viewer list, toasts and cursor. */
+  /** Palette slot, 0-8. The client maps it to its own theme colours so a
+   *  member keeps one colour across the viewer list, toasts and cursor. The
+   *  owner always holds slot 0. */
   color: number;
 }
 

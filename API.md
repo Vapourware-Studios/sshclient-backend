@@ -396,7 +396,7 @@ From the server:
 { "type": "closed", "reason": "stopped" }
 ```
 
-`name` is the device name from the account, never a value the client claimed, so it cannot be used to impersonate a teammate. `user_ref` is the first 8 hex of sha256 over the account id: stable per person, reveals nothing, and equal across that person's devices. `color` is a palette slot (0–7) the client maps to its own theme; the owner always gets `0`, and no two people watching at once share a slot.
+`name` is the device name from the account, never a value the client claimed, so it cannot be used to impersonate a teammate. `user_ref` is the first 8 hex of sha256 over the account id: stable per person, reveals nothing, and equal across that person's devices. `color` is a palette slot (0–8) the client maps to its own theme; the owner always gets `0` — reserved even while they are reconnecting — and no two people watching at once share a slot. Nine slots covers a full session: the owner plus the default eight viewers. Raise `SHARE_MAX_VIEWERS` past that and slots start repeating.
 
 From the client:
 
