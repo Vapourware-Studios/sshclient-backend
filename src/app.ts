@@ -37,7 +37,7 @@ app.use(
   }),
 );
 
-app.get('/healthz', async (c) => {
+app.get('/health', async (c) => {
   try {
     await pool.query('SELECT 1');
     return c.json({ ok: true });
